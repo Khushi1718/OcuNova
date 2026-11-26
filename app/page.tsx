@@ -1,721 +1,601 @@
-"use client";
-
 import Link from "next/link";
-import { useEffect, useRef } from "react";
+import { Navbar } from "./components/Navbar";
+import { Reveal } from "./components/Reveal";
+import { TypewriterQuote } from "./components/TypewriterQuote";
 
-const TITLE = "ocunova";
-const TAGLINE =
-  "AI-powered retinal screening for early detection of diabetic retinopathy, accessible to everyone.";
-const CARD =
-  "Redefining the future of diabetic retinopathy screening through advanced artificial intelligence, intelligent retinal image analysis, and early detection technology designed to identify vision-threatening changes with precision, reliability, and speed helping make proactive eye care more accessible to everyone.";
+const STEPS = [
+  {
+    num: "Step 1",
+    title: "Image Input",
+    desc: "Upload a retinal fundus image in a supported image format.",
+  },
+  {
+    num: "Step 2",
+    title: "Image Preprocessing",
+    desc: "The image passes through the model's configured preprocessing pipeline and is prepared at the required input resolution.",
+  },
+  {
+    num: "Step 3",
+    title: "Adaptive Feature Extraction",
+    desc: "The EfficientNet-B0 backbone extracts visual features through multiple stages.",
+  },
+  {
+    num: "Step 4",
+    title: "Multi-Exit Prediction",
+    desc: "Intermediate classification heads evaluate predictions at different network depths. The adaptive routing policy determines whether inference can stop early or should continue.",
+  },
+  {
+    num: "Step 5",
+    title: "Calibrated Decision",
+    desc: "The model produces a refer or no-refer screening decision using its calibrated probability and selected operating threshold.",
+  },
+  {
+    num: "Step 6",
+    title: "Result Presentation",
+    desc: "The application presents the screening decision and relevant inference information.",
+  },
+];
 
-interface Dot {
-  x: number;
-  y: number;
-  baseR: number;
-}
+const APTOS_METRICS = [
+  { metric: "Sensitivity", result: "92.07%" },
+  { metric: "Specificity", result: "95.05%" },
+  { metric: "False Negative Rate", result: "7.93%" },
+  { metric: "AUROC", result: "0.9796" },
+  { metric: "ECE", result: "0.0286" },
+];
 
-interface AmbientDot {
-  x: number;
-  y: number;
-  r: number;
-  vx: number;
-  vy: number;
-  phase: number;
-  alpha: number;
-}
+const EXIT_COSTS = [
+  { exit: "Exit 1", gflops: "0.392" },
+  { exit: "Exit 2", gflops: "0.796" },
+  { exit: "Exit 3", gflops: "1.165" },
+];
 
 export default function Home() {
-  const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const sharpRef = useRef<HTMLDivElement | null>(null);
-  const titleRef = useRef<HTMLHeadingElement | null>(null);
-  const subRef = useRef<HTMLParagraphElement | null>(null);
-  const dotRef = useRef<HTMLSpanElement | null>(null);
-
-  const shadowPathRef = useRef<SVGPathElement | null>(null);
-  const rimGlowRef = useRef<SVGPathElement | null>(null);
-  const rimGlassRef = useRef<SVGPathElement | null>(null);
-  const rimEdgeRef = useRef<SVGPathElement | null>(null);
-
-  useEffect(() => {
-    const canvas = canvasRef.current;
-    const sharp = sharpRef.current;
-    const titleEl = titleRef.current;
-    const subEl = subRef.current;
-    const dotEl = dotRef.current;
-    const shadowPath = shadowPathRef.current;
-    const rimGlow = rimGlowRef.current;
-    const rimGlass = rimGlassRef.current;
-    const rimEdge = rimEdgeRef.current;
-
-    if (
-      !canvas ||
-      !sharp ||
-      !titleEl ||
-      !subEl ||
-      !dotEl ||
-      !shadowPath ||
-      !rimGlow ||
-      !rimGlass ||
-      !rimEdge
-    ) {
-      return;
-    }
-
-    let activeDots: Dot[] = [];
-    let ambientDots: AmbientDot[] = [];
-    let canvasW = window.innerWidth;
-    let canvasH = window.innerHeight;
-    let canvasDpr = 1;
-    const g = canvas.getContext("2d");
-
-    /* ───────────── ambient hero background dots ───────────── */
-    function initAmbientDots(W: number, H: number) {
-      const count = Math.min(180, Math.max(70, Math.floor((W * H) / 9500)));
-      ambientDots = [];
-      for (let i = 0; i < count; i++) {
-        const angle = Math.random() * Math.PI * 2;
-        const speed = 8 + Math.random() * 14;
-        ambientDots.push({
-          x: Math.random() * W,
-          y: Math.random() * H,
-          r: 1.2 + Math.random() * 2.2,
-          vx: Math.cos(angle) * speed,
-          vy: Math.sin(angle) * speed,
-          phase: Math.random() * Math.PI * 2,
-          alpha: 0.08 + Math.random() * 0.14,
-        });
-      }
-    }
-
-    /* ───────────── halftone density computation ───────────── */
-    function computeHalftone() {
-      if (!canvas || !titleEl || !subEl || !dotEl) return;
-      const W = window.innerWidth,
-        H = window.innerHeight;
-      const dpr = Math.min(2, window.devicePixelRatio || 1);
-      canvas.width = W * dpr;
-      canvas.height = H * dpr;
-      canvasW = W;
-      canvasH = H;
-      canvasDpr = dpr;
-
-      initAmbientDots(W, H);
-
-      const off = document.createElement("canvas");
-      off.width = W;
-      off.height = H;
-      const o = off.getContext("2d", { willReadFrequently: true });
-      if (!o) return;
-
-      o.fillStyle = "#fff";
-      o.fillRect(0, 0, W, H);
-      const OFF = 20000;
-
-      function paint(el: HTMLElement, sigma: number, color: string) {
-        if (!o) return;
-        const cs = getComputedStyle(el);
-        o.font = cs.fontWeight + " " + cs.fontSize + " " + cs.fontFamily;
-        if ("letterSpacing" in o) {
-          (o as unknown as { letterSpacing: string }).letterSpacing = "0px";
-        }
-        o.textBaseline = "alphabetic";
-        const asc =
-          o.measureText("x").fontBoundingBoxAscent ||
-          parseFloat(cs.fontSize) * 0.95;
-        o.shadowColor = color;
-        o.shadowBlur = sigma * 2;
-        o.shadowOffsetX = OFF;
-        o.shadowOffsetY = 0;
-        o.fillStyle = color;
-        el.querySelectorAll("span").forEach(function (sp) {
-          const r = sp.getBoundingClientRect();
-          o.fillText(sp.textContent || "", r.left - OFF, r.top + asc);
-        });
-      }
-
-      const hs = Math.min(18, Math.max(8, W * 0.008));
-      paint(titleEl, hs, "rgba(0,0,0,1)");
-      paint(subEl, Math.max(5, hs * 0.75), "rgba(0,0,0,0.5)");
-
-      // the little dot, top right of the title
-      const d = dotEl.getBoundingClientRect();
-      o.shadowColor = "rgba(0,0,0,0.8)";
-      o.shadowBlur = hs * 2;
-      o.shadowOffsetX = OFF;
-      o.fillStyle = "rgba(0,0,0,0.8)";
-      o.beginPath();
-      o.arc(
-        d.left + d.width / 2 - OFF,
-        d.top + d.height / 2,
-        d.width / 2,
-        0,
-        7
-      );
-      o.fill();
-
-      // blurred eye ring near the bottom (desktop only)
-      if (W > 900) {
-        const ex = W * 0.505 - OFF,
-          ey = H * 0.87,
-          R = W * 0.034;
-        o.shadowColor = "rgba(0,0,0,0.85)";
-        o.shadowBlur = hs * 2;
-        o.strokeStyle = "rgba(0,0,0,0.85)";
-        o.lineWidth = W * 0.013;
-        o.beginPath();
-        o.arc(ex, ey, R, 0, 7);
-        o.stroke();
-        o.fillStyle = "rgba(0,0,0,0.5)";
-        o.beginPath();
-        o.arc(ex, ey, W * 0.0045, 0, 7);
-        o.fill();
-      }
-
-      const px = o.getImageData(0, 0, W, H).data;
-      const s = Math.max(5, Math.min(9, W * 0.0042));
-      const a = Math.PI / 4,
-        cos = Math.cos(a),
-        sin = Math.sin(a);
-      const half = Math.hypot(W, H) / 2,
-        cx = W / 2,
-        cy = H / 2;
-
-      activeDots = [];
-      for (let u = -half; u < half; u += s) {
-        for (let v = -half; v < half; v += s) {
-          const x = cx + u * cos - v * sin,
-            y = cy + u * sin + v * cos;
-          if (x < 0 || y < 0 || x >= W || y >= H) continue;
-          const dark = 1 - px[((y | 0) * W + (x | 0)) * 4] / 255;
-          if (dark < 0.04) continue;
-          const baseR = s * 0.62 * Math.sqrt(dark);
-          activeDots.push({ x, y, baseR });
-        }
-      }
-    }
-
-    let rz: ReturnType<typeof setTimeout>;
-    function onResize() {
-      clearTimeout(rz);
-      rz = setTimeout(computeHalftone, 120);
-    }
-    window.addEventListener("resize", onResize);
-    (document.fonts && document.fonts.ready
-      ? document.fonts.ready
-      : Promise.resolve()
-    ).then(computeHalftone);
-    computeHalftone();
-
-    /* ───────────── water-drop glass lens ───────────── */
-    const vmin = Math.min(window.innerWidth, window.innerHeight);
-    const MIN_R = Math.max(32, Math.min(52, vmin * 0.06));
-    const MAX_R = Math.max(100, Math.min(160, vmin * 0.2));
-    const IDLE_MS = 3000;
-
-    const target = { x: window.innerWidth / 2, y: window.innerHeight * 0.42 };
-    const pos = { x: target.x, y: target.y };
-    let r = MIN_R,
-      vr = 0,
-      targetR = MAX_R,
-      idleTimer: ReturnType<typeof setTimeout>,
-      phase = 0,
-      moveEnergy = 0;
-
-    function wake() {
-      targetR = MAX_R;
-      clearTimeout(idleTimer);
-      idleTimer = setTimeout(function () {
-        targetR = MIN_R;
-      }, IDLE_MS);
-    }
-    wake();
-
-    const N = 120;
-    function shape(
-      cx: number,
-      cy: number,
-      rad: number,
-      amp: number,
-      ph: number
-    ) {
-      let d = "";
-      for (let i = 0; i < N; i++) {
-        const th = (i / N) * 6.28318;
-        const k =
-          1 +
-          amp *
-            (0.55 * Math.sin(3 * th + ph) +
-              0.35 * Math.sin(5 * th - ph * 1.3) +
-              0.1 * Math.sin(7 * th + ph * 0.7));
-        d +=
-          (i ? "L" : "M") +
-          (cx + Math.cos(th) * rad * k).toFixed(1) +
-          " " +
-          (cy + Math.sin(th) * rad * k).toFixed(1);
-      }
-      return d + "Z";
-    }
-
-    let animId: number;
-    let last = performance.now();
-
-    function frame(t: number) {
-      const dt = Math.min(0.033, (t - last) / 1000);
-      last = t;
-
-      const k = 1.6,
-        c = 2.4;
-      vr += (k * (targetR - r) - c * vr) * dt;
-      r = Math.max(8, r + vr * dt);
-
-      const px0 = pos.x,
-        py0 = pos.y;
-      const f = 1 - Math.pow(0.07, dt);
-      pos.x += (target.x - pos.x) * f;
-      pos.y += (target.y - pos.y) * f;
-      const speed =
-        Math.hypot(pos.x - px0, pos.y - py0) / Math.max(dt, 0.001);
-      moveEnergy +=
-        (Math.min(1, speed / 900) - moveEnergy) * Math.min(1, dt * 3);
-
-      phase += dt * 0.9;
-      const amp = Math.min(
-        0.018,
-        0.002 + (Math.abs(vr) / MAX_R) * 0.012 + moveEnergy * 0.008
-      );
-      const d = shape(pos.x, pos.y, r, amp, phase);
-
-      if (sharp) sharp.style.clipPath = "path('" + d + "')";
-      if (rimGlow) rimGlow.setAttribute("d", d);
-      if (rimGlass) rimGlass.setAttribute("d", d);
-      if (rimEdge) rimEdge.setAttribute("d", d);
-      if (shadowPath) {
-        shadowPath.setAttribute("d", d);
-        shadowPath.setAttribute(
-          "transform",
-          "translate(0 " + (r * 0.08).toFixed(1) + ")"
-        );
-      }
-
-      if (g) {
-        g.setTransform(canvasDpr, 0, 0, canvasDpr, 0, 0);
-        g.clearRect(0, 0, canvasW, canvasH);
-
-        /* 1. Ambient moving dots across the hero section background */
-        const time = t * 0.0012;
-        for (let i = 0; i < ambientDots.length; i++) {
-          const ad = ambientDots[i];
-          ad.x += ad.vx * dt;
-          ad.y += ad.vy * dt;
-
-          if (ad.x < -10) ad.x = canvasW + 10;
-          if (ad.x > canvasW + 10) ad.x = -10;
-          if (ad.y < -10) ad.y = canvasH + 10;
-          if (ad.y > canvasH + 10) ad.y = -10;
-
-          const pulse = 1 + 0.25 * Math.sin(time * 1.4 + ad.phase);
-          g.fillStyle = `rgba(11, 11, 11, ${ad.alpha.toFixed(3)})`;
-          g.beginPath();
-          g.arc(ad.x, ad.y, ad.r * pulse, 0, 6.2832);
-          g.fill();
-        }
-
-        /* 2. Steady halftone dots for the typography & eye ring */
-        if (activeDots.length > 0) {
-          g.fillStyle = "#0b0b0b";
-          g.beginPath();
-          for (let i = 0; i < activeDots.length; i++) {
-            const dot = activeDots[i];
-            g.moveTo(dot.x + dot.baseR, dot.y);
-            g.arc(dot.x, dot.y, dot.baseR, 0, 6.2832);
-          }
-          g.fill();
-        }
-      }
-
-      animId = requestAnimationFrame(frame);
-    }
-    animId = requestAnimationFrame(frame);
-
-    function move(e: PointerEvent) {
-      target.x = e.clientX;
-      target.y = e.clientY;
-      wake();
-    }
-
-    window.addEventListener("pointermove", move);
-    window.addEventListener("pointerdown", move);
-
-    function onLeave() {
-      clearTimeout(idleTimer);
-      targetR = MIN_R;
-      target.x = window.innerWidth / 2;
-      target.y = window.innerHeight * 0.42;
-    }
-    document.documentElement.addEventListener("pointerleave", onLeave);
-
-    return () => {
-      window.removeEventListener("resize", onResize);
-      window.removeEventListener("pointermove", move);
-      window.removeEventListener("pointerdown", move);
-      document.documentElement.removeEventListener("pointerleave", onLeave);
-      cancelAnimationFrame(animId);
-      clearTimeout(idleTimer);
-      clearTimeout(rz);
-    };
-  }, []);
-
   return (
-    <>
-      <style jsx global>{`
-        :root {
-          --ink: #1a1a1a;
-          color-scheme: light;
-          box-sizing: border-box;
-        }
-        * {
-          box-sizing: border-box;
-        }
-        html,
-        body {
-          height: 100%;
-          margin: 0;
-          background: #fff;
-          overflow: hidden;
-          font-family: "Inter", "Helvetica Neue", Arial, sans-serif;
-        }
-        .scene {
-          position: absolute;
-          inset: 0;
-          cursor: none;
-          touch-action: none;
-        }
-        #halftone,
-        .fx {
-          position: absolute;
-          inset: 0;
-          width: 100%;
-          height: 100%;
-          display: block;
-          pointer-events: none;
-        }
+    <div className="min-h-screen bg-white text-[#111111] font-['Inter',sans-serif] selection:bg-black selection:text-white scroll-smooth">
+      {/* Top Navigation */}
+      <Navbar mode="home" />
 
-        /* crisp layer: only visible inside the lens */
-        .sharp {
-          position: absolute;
-          inset: 0;
-          background: #fff;
-          color: var(--ink);
-          pointer-events: none;
-        }
-        .wrap {
-          position: absolute;
-          left: 50%;
-          top: 40%;
-          transform: translate(-50%, -50%);
-        }
-        h1.title-heading {
-          margin: 0;
-          font-family: "Poppins", "Helvetica Neue", Arial, sans-serif;
-          font-weight: 700;
-          letter-spacing: -0.04em;
-          line-height: 1;
-          font-size: clamp(52px, 17vw, 330px);
-          white-space: nowrap;
-        }
-        .dot {
-          position: absolute;
-          top: -0.1em;
-          right: -0.2em;
-          width: 0.26em;
-          height: 0.26em;
-          border-radius: 50%;
-          background: var(--ink);
-          font-size: clamp(52px, 17vw, 330px);
-        }
-        .sub {
-          position: absolute;
-          left: 50%;
-          top: 56%;
-          transform: translateX(-50%);
-          width: min(64vw, 1100px);
-          margin: 0;
-          text-align: center;
-          font-family: "Space Grotesk", "Helvetica Neue", Arial, sans-serif;
-          font-weight: 500;
-          font-size: clamp(13px, 1.25vw, 24px);
-          letter-spacing: 0.08em;
-          text-transform: uppercase;
-          line-height: 1.5;
-        }
+      {/* Hero Section */}
+      <section className="max-w-6xl mx-auto px-6 md:px-10 pt-20 pb-28 md:pt-28 md:pb-36">
+        <Reveal>
+          <div className="max-w-4xl">
+            <p className="text-xs font-medium uppercase tracking-[0.18em] text-neutral-500 mb-6">
+              DR-Early-Exit &middot; Adaptive Retinal Screening
+            </p>
 
-        /* nav */
-        nav.nav-bar {
-          position: fixed;
-          z-index: 10;
-          top: 0;
-          left: 0;
-          right: 0;
-          display: flex;
-          align-items: center;
-          justify-content: space-between;
-          padding: calc(
-              clamp(14px, 1.5vw, 38px) + env(safe-area-inset-top, 0px)
-            )
-            clamp(16px, 2.3vw, 60px) 0;
-          pointer-events: none;
-        }
-        nav.nav-bar > * {
-          pointer-events: auto;
-        }
-        .brand {
-          display: flex;
-          align-items: center;
-          gap: clamp(8px, 0.8vw, 18px);
-          text-decoration: none;
-          color: #000;
-          font-weight: 600;
-          font-size: clamp(18px, 1.3vw, 32px);
-          letter-spacing: -0.01em;
-        }
-        .brand svg {
-          width: clamp(28px, 2.2vw, 56px);
-          height: auto;
-        }
-        .nav-actions {
-          display: flex;
-          align-items: center;
-          gap: clamp(8px, 0.8vw, 14px);
-        }
-        .try-it {
-          display: inline-flex;
-          align-items: center;
-          gap: 6px;
-          background: #fff;
-          color: #000;
-          border: 1px solid rgba(0, 0, 0, 0.16);
-          border-radius: 999px;
-          cursor: pointer;
-          text-decoration: none;
-          font: 500 clamp(14px, 0.95vw, 22px) "Inter", Arial, sans-serif;
-          padding: clamp(9px, 0.9vw, 21px) clamp(18px, 1.3vw, 34px);
-          transition: background 0.18s ease, border-color 0.18s ease,
-            transform 0.18s ease;
-        }
-        .try-it:hover {
-          background: #f5f5f5;
-          border-color: rgba(0, 0, 0, 0.35);
-        }
-        .try-it .arrow {
-          display: inline-block;
-          transition: transform 0.18s ease;
-        }
-        .try-it:hover .arrow {
-          transform: translateX(3px);
-        }
-        .signup {
-          background: #000;
-          color: #fff;
-          border: 0;
-          border-radius: 999px;
-          cursor: pointer;
-          font: 500 clamp(14px, 0.95vw, 22px) "Inter", Arial, sans-serif;
-          padding: clamp(10px, 0.95vw, 22px) clamp(20px, 1.4vw, 38px);
-        }
-        .signup:hover {
-          background: #222;
-        }
-
-        /* description card */
-        .card {
-          position: fixed;
-          z-index: 9;
-          left: clamp(16px, 2.2vw, 56px);
-          bottom: calc(
-            clamp(16px, 6.5vh, 100px) + env(safe-area-inset-bottom, 0px)
-          );
-          width: min(32vw, 560px);
-          min-width: 260px;
-          max-width: calc(100vw - 32px);
-          background: #fff;
-          border: 1px solid rgba(0, 0, 0, 0.07);
-          border-radius: clamp(16px, 1.1vw, 24px);
-          box-shadow: 0 2px 20px rgba(0, 0, 0, 0.05);
-          padding: clamp(14px, 1.1vw, 24px) clamp(16px, 1.3vw, 28px);
-          margin: 0;
-          font-size: clamp(12px, 0.78vw, 17px);
-          line-height: 1.75;
-          color: #555;
-        }
-
-        /* scroll hint badge */
-        .scroll-badge {
-          position: fixed;
-          z-index: 9;
-          right: clamp(16px, 2.2vw, 56px);
-          bottom: calc(
-            clamp(16px, 6.5vh, 100px) + env(safe-area-inset-bottom, 0px)
-          );
-          display: flex;
-          align-items: center;
-          gap: 8px;
-          font-size: clamp(11px, 0.72vw, 14px);
-          letter-spacing: 0.06em;
-          text-transform: uppercase;
-          color: #888;
-          font-family: "Inter", Arial, sans-serif;
-          font-weight: 500;
-        }
-        .scroll-badge::before {
-          content: "";
-          display: block;
-          width: 6px;
-          height: 6px;
-          border-radius: 50%;
-          background: #22c55e;
-        }
-
-        @media (max-width: 700px) {
-          .card {
-            width: calc(100vw - 32px);
-            left: 16px;
-            font-size: 12px;
-            line-height: 1.6;
-            padding: 12px 14px;
-          }
-          .sub {
-            width: 86vw;
-            top: 52%;
-          }
-          .wrap {
-            top: 32%;
-          }
-          .scroll-badge {
-            display: none;
-          }
-        }
-      `}</style>
-
-      <main className="scene" id="scene">
-        <canvas id="halftone" ref={canvasRef}></canvas>
-
-        {/* Drop shadow below the lens */}
-        <svg className="fx" xmlns="http://www.w3.org/2000/svg">
-          <defs>
-            <filter id="shBlur" x="-40%" y="-40%" width="180%" height="180%">
-              <feGaussianBlur stdDeviation="18" />
-            </filter>
-          </defs>
-          <path
-            id="shadowPath"
-            ref={shadowPathRef}
-            fill="rgba(0,0,0,0.18)"
-            filter="url(#shBlur)"
-          />
-        </svg>
-
-        {/* Crisp text revealed by clip-path lens */}
-        <div className="sharp" id="sharp" ref={sharpRef}>
-          <div className="wrap">
-            <h1 id="title" ref={titleRef} className="title-heading">
-              {Array.from(TITLE).map((c, i) => (
-                <span key={i}>{c}</span>
-              ))}
+            <h1 className="font-['Poppins',sans-serif] text-6xl sm:text-7xl md:text-[7.5rem] font-bold tracking-[-0.04em] leading-[0.95] text-black">
+              ocunova
             </h1>
-            <span className="dot" id="dot" ref={dotRef}></span>
-          </div>
-          <p className="sub" id="subtitle" ref={subRef}>
-            {TAGLINE.split(" ").map((w, i) => (
-              <span key={i}>{w} </span>
-            ))}
-          </p>
-        </div>
 
-        {/* Glass lens rim — glow + gradient edge */}
-        <svg className="fx" xmlns="http://www.w3.org/2000/svg">
-          <defs>
-            <filter id="b1" x="-25%" y="-25%" width="150%" height="150%">
-              <feGaussianBlur stdDeviation="6" />
-            </filter>
-            <filter id="b2" x="-20%" y="-20%" width="140%" height="140%">
-              <feGaussianBlur stdDeviation="1.2" />
-            </filter>
-            <linearGradient id="rimG" x1="0.1" y1="0" x2="0.5" y2="1">
-              <stop offset="0" stopColor="#fff" stopOpacity="1" />
-              <stop offset="0.4" stopColor="#fff" stopOpacity="0.7" />
-              <stop offset="1" stopColor="#aaa" stopOpacity="0.25" />
-            </linearGradient>
-          </defs>
-          {/* Soft outer glow */}
-          <path
-            id="rimGlow"
-            ref={rimGlowRef}
-            fill="none"
-            stroke="#fff"
-            strokeWidth="20"
-            filter="url(#b1)"
-            opacity="0.5"
+            <h2 className="mt-8 font-['Space_Grotesk',sans-serif] text-2xl sm:text-3xl md:text-4xl font-medium tracking-tight leading-snug text-[#1a1a1a]">
+              Intelligent Diabetic Retinopathy Screening Through Adaptive
+              Multi-Exit Deep Learning
+            </h2>
+
+            <p className="mt-6 text-base sm:text-lg text-neutral-600 leading-relaxed max-w-2xl">
+              A research-driven approach to retinal image screening that
+              balances predictive performance, computational efficiency, and
+              safety-aware decision-making.
+            </p>
+            <p className="mt-3 text-base text-neutral-500 leading-relaxed max-w-2xl">
+              Analyze retinal fundus images using an adaptive deep learning
+              architecture designed to identify referable diabetic retinopathy
+              while controlling computational cost.
+            </p>
+
+            <div className="mt-10 flex flex-wrap items-center gap-4">
+              <Link
+                href="/try"
+                className="inline-flex items-center gap-2.5 rounded-full bg-black text-white px-7 py-3.5 text-sm font-medium hover:bg-neutral-800 transition"
+              >
+                <span>Start Screening</span>
+                <span aria-hidden="true">&rarr;</span>
+              </Link>
+              <a
+                href="#research"
+                className="inline-flex items-center rounded-full border border-black/15 bg-white text-black px-7 py-3.5 text-sm font-medium hover:border-black/40 hover:bg-neutral-50 transition"
+              >
+                Explore Our Research
+              </a>
+            </div>
+          </div>
+        </Reveal>
+      </section>
+
+      {/* Main Content Sections */}
+      <main id="research" className="max-w-6xl mx-auto px-6 md:px-10">
+        {/* Editorial Quote Section */}
+        <section className="py-10 md:py-14 max-w-5xl mx-auto text-center">
+          <TypewriterQuote
+            text="Early detection matters. Diabetic Retinopathy can cause preventable vision loss, yet traditional models process every scan through the entire network. DR-Early-Exit adapts — deciding at intermediate exits when confident."
+            speedMs={20}
           />
-          {/* Glass gradient stroke */}
-          <path
-            id="rimGlass"
-            ref={rimGlassRef}
-            fill="none"
-            stroke="url(#rimG)"
-            strokeWidth="2"
-            filter="url(#b2)"
-          />
-          {/* Thin dark edge */}
-          <path
-            id="rimEdge"
-            ref={rimEdgeRef}
-            fill="none"
-            stroke="rgba(0,0,0,0.12)"
-            strokeWidth="1"
-            filter="url(#b2)"
-          />
-        </svg>
+        </section>
+
+        {/* 02 — Our Approach (Full-Width 3-Column Typographic Layout) */}
+        <Reveal>
+          <section className="py-16 md:py-24">
+            <div className="max-w-2xl">
+              
+              <h2 className="mt-3 font-['Space_Grotesk',sans-serif] text-2xl md:text-4xl font-medium tracking-tight text-black">
+                More Than Just Image Classification
+              </h2>
+              <p className="mt-4 text-base text-neutral-600 leading-relaxed">
+                DR-Early-Exit is built around three research objectives:
+              </p>
+            </div>
+
+            <div className="mt-12 grid grid-cols-1 md:grid-cols-3 gap-10 md:gap-12">
+              <Reveal delayMs={0}>
+                <div>
+                  <span className="text-xs font-medium text-neutral-400 tabular-nums">
+                    01
+                  </span>
+                  <h3 className="mt-2 text-lg font-semibold text-black">
+                    Reliable Screening
+                  </h3>
+                  <p className="mt-2 text-sm text-neutral-600 leading-relaxed">
+                    Identify referable diabetic retinopathy using retinal fundus
+                    images.
+                  </p>
+                </div>
+              </Reveal>
+
+              <Reveal delayMs={80}>
+                <div>
+                  <span className="text-xs font-medium text-neutral-400 tabular-nums">
+                    02
+                  </span>
+                  <h3 className="mt-2 text-lg font-semibold text-black">
+                    Adaptive Computation
+                  </h3>
+                  <p className="mt-2 text-sm text-neutral-600 leading-relaxed">
+                    Allow confident predictions at intermediate exits to reduce
+                    unnecessary computation.
+                  </p>
+                </div>
+              </Reveal>
+
+              <Reveal delayMs={160}>
+                <div>
+                  <span className="text-xs font-medium text-neutral-400 tabular-nums">
+                    03
+                  </span>
+                  <h3 className="mt-2 text-lg font-semibold text-black">
+                    Safety-Aware Decisions
+                  </h3>
+                  <p className="mt-2 text-sm text-neutral-600 leading-relaxed">
+                    Use calibration and an operating-point selection strategy to
+                    manage false-negative risk.
+                  </p>
+                </div>
+              </Reveal>
+            </div>
+
+            <div className="mt-12 inline-flex flex-wrap items-center gap-x-6 gap-y-2 rounded-full bg-neutral-50 px-5 py-2.5 text-sm text-neutral-600">
+              <span className="font-medium text-black">
+                Binary classification objective:
+              </span>
+              <span className="flex items-center gap-2">
+                <span className="w-2 h-2 rounded-full bg-neutral-400" />
+                <strong className="font-medium text-black">
+                  Grades 0&ndash;1:
+                </strong>{" "}
+                No Refer
+              </span>
+              <span className="flex items-center gap-2">
+                <span className="w-2 h-2 rounded-full bg-black" />
+                <strong className="font-medium text-black">
+                  Grades 2&ndash;4:
+                </strong>{" "}
+                Refer
+              </span>
+            </div>
+          </section>
+        </Reveal>
+
+        {/* 03 — How It Works */}
+        <Reveal>
+          <section className="py-16 md:py-24 grid grid-cols-1 md:grid-cols-12 gap-8 md:gap-12">
+            <div className="md:col-span-4">
+              
+              <h2 className="mt-3 font-['Space_Grotesk',sans-serif] text-2xl md:text-3xl font-medium tracking-tight text-black">
+                From Retinal Image to Screening Decision
+              </h2>
+            </div>
+            <div className="md:col-span-8 max-w-2xl">
+              <ol className="space-y-7">
+                {STEPS.map((s, idx) => (
+                  <li key={s.num}>
+                    <Reveal delayMs={idx * 60}>
+                      <div className="grid grid-cols-1 sm:grid-cols-4 gap-2 sm:gap-4">
+                        <span className="text-xs font-medium uppercase tracking-wider text-neutral-400 pt-1">
+                          {s.num}
+                        </span>
+                        <div className="sm:col-span-3">
+                          <h3 className="text-base font-semibold text-black">
+                            {s.title}
+                          </h3>
+                          <p className="mt-1.5 text-sm text-neutral-600 leading-relaxed">
+                            {s.desc}
+                          </p>
+                        </div>
+                      </div>
+                    </Reveal>
+                  </li>
+                ))}
+              </ol>
+            </div>
+          </section>
+        </Reveal>
+
+       <Reveal>
+ <section>
+            {/* White Band with Black Technology Logos */}
+            <div className="mt-14 bg-white rounded-2xl shadow-[0_2px_24px_rgba(0,0,0,0.05)] px-6 py-7 md:px-10 md:py-8">
+              <div className="flex flex-wrap items-center justify-between gap-6 md:gap-8">
+                {/* Python */}
+                <div className="flex items-center gap-2.5 text-black">
+                  <svg
+                    viewBox="0 0 24 24"
+                    fill="currentColor"
+                    className="w-6 h-6 shrink-0"
+                    aria-hidden="true"
+                  >
+                    <path d="M11.914 0C5.82 0 6.2 2.656 6.2 2.656l.007 2.752h5.814v.826H3.9S0 5.789 0 11.969c0 6.18 3.403 5.96 3.403 5.96h2.03v-2.867s-.109-3.402 3.35-3.402h5.766s3.24.052 3.24-3.131V3.185S18.28 0 11.914 0zM8.708 1.84c.58 0 1.05.47 1.05 1.05s-.47 1.05-1.05 1.05-1.05-.47-1.05-1.05.47-1.05 1.05-1.05z" />
+                    <path d="M12.086 24c6.094 0 5.714-2.656 5.714-2.656l-.007-2.752h-5.814v-.826H20.1S24 18.211 24 12.031c0-6.18-3.403-5.96-3.403-5.96h-2.03v2.867s.109 3.402-3.35 3.402H9.451s-3.24-.052-3.24 3.131v5.344S5.72 24 12.086 24zm3.206-1.84c-.58 0-1.05-.47-1.05-1.05s.47-1.05 1.05-1.05 1.05.47 1.05 1.05-.47 1.05-1.05 1.05z" />
+                  </svg>
+                  <span className="text-sm font-semibold tracking-tight">
+                    Python
+                  </span>
+                </div>
+
+                {/* PyTorch */}
+                <div className="flex items-center gap-2.5 text-black">
+                  <svg
+                    viewBox="0 0 24 24"
+                    fill="currentColor"
+                    className="w-6 h-6 shrink-0"
+                    aria-hidden="true"
+                  >
+                    <path d="M12.005 0L4.952 7.053a9.865 9.865 0 000 14.022 9.866 9.866 0 0014.022 0c3.87-3.87 3.87-10.152 0-14.022l-1.766 1.766a7.37 7.37 0 010 10.49 7.37 7.37 0 01-10.49 0 7.37 7.37 0 010-10.49L12.005 3.53l1.766 1.766V0h-1.766zm4.274 3.896a1.372 1.372 0 100 2.744 1.372 1.372 0 000-2.744z" />
+                  </svg>
+                  <span className="text-sm font-semibold tracking-tight">
+                    PyTorch
+                  </span>
+                </div>
+
+                {/* EfficientNet-B0 */}
+                <div className="flex items-center gap-2.5 text-black">
+                  <svg
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    className="w-6 h-6 shrink-0"
+                    aria-hidden="true"
+                  >
+                    <circle cx="5" cy="6" r="2" fill="currentColor" />
+                    <circle cx="5" cy="12" r="2" fill="currentColor" />
+                    <circle cx="5" cy="18" r="2" fill="currentColor" />
+                    <circle cx="12" cy="8" r="2" fill="currentColor" />
+                    <circle cx="12" cy="16" r="2" fill="currentColor" />
+                    <circle cx="19" cy="12" r="2" fill="currentColor" />
+                    <path d="M7 6l3 2M7 12l3-4M7 12l3 4M7 18l3-2M14 8l3 4M14 16l3-4" />
+                  </svg>
+                  <span className="text-sm font-semibold tracking-tight">
+                    EfficientNet-B0
+                  </span>
+                </div>
+
+                {/* OpenCV */}
+                <div className="flex items-center gap-2.5 text-black">
+                  <svg
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="3.2"
+                    className="w-6 h-6 shrink-0"
+                    aria-hidden="true"
+                  >
+                    <path d="M12 3a4.5 4.5 0 104.24 6" strokeLinecap="round" />
+                    <path d="M6.5 13.5a4.5 4.5 0 104.5 4.5" strokeLinecap="round" />
+                    <path d="M17.5 13.5a4.5 4.5 0 10-4.5 4.5" strokeLinecap="round" />
+                  </svg>
+                  <span className="text-sm font-semibold tracking-tight">
+                    OpenCV
+                  </span>
+                </div>
+
+                {/* FastAPI */}
+                <div className="flex items-center gap-2.5 text-black">
+                  <svg
+                    viewBox="0 0 24 24"
+                    fill="currentColor"
+                    className="w-6 h-6 shrink-0"
+                    aria-hidden="true"
+                  >
+                    <path d="M12 0C5.375 0 0 5.375 0 12s5.375 12 12 12 12-5.375 12-12S18.625 0 12 0zm-.624 21.62v-7.528H7.19L13.203 2.38v7.528h4.029L11.376 21.62z" />
+                  </svg>
+                  <span className="text-sm font-semibold tracking-tight">
+                    FastAPI
+                  </span>
+                </div>
+
+                {/* Next.js */}
+                <div className="flex items-center gap-2.5 text-black">
+                  <svg
+                    viewBox="0 0 24 24"
+                    fill="currentColor"
+                    className="w-6 h-6 shrink-0"
+                    aria-hidden="true"
+                  >
+                    <path d="M12 0C5.373 0 0 5.373 0 12s5.373 12 12 12c2.176 0 4.216-.581 5.975-1.595L9.148 9.81v6.94H7.65V7.25h1.688l9.948 14.139A11.96 11.96 0 0024 12c0-6.627-5.373-12-12-12zm3.75 7.25h1.5v7.934l-1.5-2.14V7.25z" />
+                  </svg>
+                  <span className="text-sm font-semibold tracking-tight">
+                    Next.js
+                  </span>
+                </div>
+              </div>
+            </div>
+          </section>
+        </Reveal>
+
+        {/* 05 — Research & Evaluation */}
+        <Reveal>
+          <section className="py-16 md:py-24 grid grid-cols-1 md:grid-cols-12 gap-8 md:gap-12">
+            <div className="md:col-span-4">
+              
+              <h2 className="mt-3 font-['Space_Grotesk',sans-serif] text-2xl md:text-3xl font-medium tracking-tight text-black">
+                Evaluating More Than Accuracy
+              </h2>
+            </div>
+            <div className="md:col-span-8 space-y-8 max-w-2xl">
+              <p className="text-base text-neutral-600 leading-relaxed">
+                A screening model must be evaluated beyond its overall
+                classification accuracy. Our research considers:
+              </p>
+
+              <ul className="space-y-2.5 text-sm text-neutral-600 leading-relaxed">
+                <li>
+                  <strong className="font-semibold text-black">
+                    Sensitivity:
+                  </strong>{" "}
+                  Ability to identify referable cases.
+                </li>
+                <li>
+                  <strong className="font-semibold text-black">
+                    False Negative Rate (FNR):
+                  </strong>{" "}
+                  Proportion of referable cases incorrectly classified as
+                  non-referable.
+                </li>
+                <li>
+                  <strong className="font-semibold text-black">
+                    Specificity:
+                  </strong>{" "}
+                  Ability to identify non-referable cases.
+                </li>
+                <li>
+                  <strong className="font-semibold text-black">AUROC:</strong>{" "}
+                  Overall discrimination between the two classes.
+                </li>
+                <li>
+                  <strong className="font-semibold text-black">
+                    Expected Calibration Error (ECE):
+                  </strong>{" "}
+                  How closely predicted probabilities align with observed
+                  outcomes.
+                </li>
+                <li>
+                  <strong className="font-semibold text-black">
+                    Computational Cost:
+                  </strong>{" "}
+                  Computation required at different network exits.
+                </li>
+              </ul>
+
+              <div className="pt-2">
+                <div className="flex items-baseline justify-between mb-3">
+                  <h3 className="text-base font-semibold text-black">
+                    APTOS 2019 Evaluation
+                  </h3>
+                  <span className="text-xs font-medium text-neutral-500">
+                    Operating point: Alpha = 0.05
+                  </span>
+                </div>
+                <p className="text-sm text-neutral-500 mb-4">
+                  Recorded evaluation results for the deployed model&apos;s
+                  original APTOS 2019 evaluation:
+                </p>
+
+                <div className="overflow-hidden rounded-xl bg-neutral-50/70">
+                  <table className="w-full text-sm text-left">
+                    <thead className="bg-neutral-100/80 text-xs uppercase tracking-wider text-neutral-500">
+                      <tr>
+                        <th className="py-3 px-4 font-medium">Metric</th>
+                        <th className="py-3 px-4 font-medium text-right">
+                          Result
+                        </th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {APTOS_METRICS.map((row) => (
+                        <tr key={row.metric}>
+                          <td className="py-3 px-4 text-neutral-700">
+                            {row.metric}
+                          </td>
+                          <td className="py-3 px-4 text-right font-semibold text-black tabular-nums">
+                            {row.result}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+
+                <p className="mt-3 text-xs text-neutral-500 leading-relaxed">
+                  These are dataset-specific research results, not guaranteed
+                  performance on new clinical populations or external datasets.
+                </p>
+              </div>
+            </div>
+          </section>
+        </Reveal>
+
+        {/* 06 — Computational Efficiency */}
+        <Reveal>
+          <section className="py-16 md:py-24 grid grid-cols-1 md:grid-cols-12 gap-8 md:gap-12">
+            <div className="md:col-span-4">
+              
+              <h2 className="mt-3 font-['Space_Grotesk',sans-serif] text-2xl md:text-3xl font-medium tracking-tight text-black">
+                Adaptive Inference Instead of Fixed Computation
+              </h2>
+            </div>
+            <div className="md:col-span-8 space-y-6 max-w-2xl">
+              <p className="text-base text-neutral-600 leading-relaxed">
+                Different images may require different amounts of computation.
+                DR-Early-Exit uses intermediate exits to explore whether
+                confident predictions can be made without executing the complete
+                backbone.
+              </p>
+              <p className="text-sm text-neutral-600">
+                The deployed model has the following recorded computational
+                costs:
+              </p>
+
+              <div className="overflow-hidden rounded-xl bg-neutral-50/70">
+                <table className="w-full text-sm text-left">
+                  <thead className="bg-neutral-100/80 text-xs uppercase tracking-wider text-neutral-500">
+                    <tr>
+                      <th className="py-3 px-4 font-medium">Exit</th>
+                      <th className="py-3 px-4 font-medium text-right">
+                        Approximate GFLOPs
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {EXIT_COSTS.map((row) => (
+                      <tr key={row.exit}>
+                        <td className="py-3 px-4 text-neutral-700">
+                          {row.exit}
+                        </td>
+                        <td className="py-3 px-4 text-right font-semibold text-black tabular-nums">
+                          {row.gflops}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+
+              <p className="text-xs text-neutral-500">
+                The actual exit used depends on the adaptive routing policy and
+                input image.
+              </p>
+            </div>
+          </section>
+        </Reveal>
+
+        {/* 07 — Built for Research, Designed for Transparency */}
+        <Reveal>
+          <section className="py-16 md:py-24 grid grid-cols-1 md:grid-cols-12 gap-8 md:gap-12">
+            <div className="md:col-span-4">
+              
+              <h2 className="mt-3 font-['Space_Grotesk',sans-serif] text-2xl md:text-3xl font-medium tracking-tight text-black">
+                Understanding Every Prediction
+              </h2>
+            </div>
+            <div className="md:col-span-8 space-y-6 max-w-2xl">
+              <p className="text-base text-neutral-600 leading-relaxed">
+                The platform is designed to expose useful inference information,
+                including:
+              </p>
+              <ul className="grid grid-cols-1 sm:grid-cols-2 gap-y-2.5 gap-x-6 text-sm text-neutral-700">
+                <li className="flex items-center gap-2.5">
+                  <span className="w-1.5 h-1.5 rounded-full bg-black" />
+                  Screening decision
+                </li>
+                <li className="flex items-center gap-2.5">
+                  <span className="w-1.5 h-1.5 rounded-full bg-black" />
+                  Predicted probability
+                </li>
+                <li className="flex items-center gap-2.5">
+                  <span className="w-1.5 h-1.5 rounded-full bg-black" />
+                  Decision threshold
+                </li>
+                <li className="flex items-center gap-2.5">
+                  <span className="w-1.5 h-1.5 rounded-full bg-black" />
+                  Exit used
+                </li>
+                <li className="flex items-center gap-2.5">
+                  <span className="w-1.5 h-1.5 rounded-full bg-black" />
+                  Computational cost
+                </li>
+                <li className="flex items-center gap-2.5">
+                  <span className="w-1.5 h-1.5 rounded-full bg-black" />
+                  Inference latency
+                </li>
+                <li className="flex items-center gap-2.5 sm:col-span-2">
+                  <span className="w-1.5 h-1.5 rounded-full bg-black" />
+                  Image quality warnings, where applicable
+                </li>
+              </ul>
+              <p className="text-sm text-neutral-500 leading-relaxed">
+                This makes the system more interpretable as a research workflow
+                than a simple black-box classifier.
+              </p>
+            </div>
+          </section>
+        </Reveal>
+
+        {/* 08 — Explore DR-Early-Exit */}
+        <Reveal>
+          <section className="py-20 md:py-28 flex flex-col md:flex-row md:items-center md:justify-between gap-8">
+            <div className="max-w-xl">
+              
+              <h2 className="mt-3 font-['Space_Grotesk',sans-serif] text-3xl md:text-4xl font-medium tracking-tight text-black">
+                Experience Adaptive Retinal Screening
+              </h2>
+              <p className="mt-3 text-base text-neutral-600 leading-relaxed">
+                Upload a retinal fundus image and explore how a multi-exit deep
+                learning model processes it.
+              </p>
+            </div>
+            <div>
+              <Link
+                href="/try"
+                className="inline-flex items-center gap-2.5 rounded-full bg-black text-white px-8 py-4 text-sm font-medium hover:bg-neutral-800 transition"
+              >
+                <span>Start Screening</span>
+                <span aria-hidden="true">&rarr;</span>
+              </Link>
+            </div>
+          </section>
+        </Reveal>
       </main>
 
-      <nav className="nav-bar">
-        <a className="brand" href="#">
-          <svg
-            viewBox="0 0 48 40"
-            fill="none"
-            stroke="#000"
-            strokeWidth="4.2"
-            strokeLinejoin="round"
-            aria-hidden="true"
-          >
-            <path
-              d="M3 20 Q24 -4 45 20 Q24 44 3 20 Z"
-              strokeLinejoin="round"
-              strokeLinecap="round"
-            />
-            <circle cx="24" cy="20" r="8" />
-            <circle cx="24" cy="20" r="3" fill="#000" stroke="none" />
-          </svg>
-          <span>Ocunova</span>
-        </a>
-        <div className="nav-actions">
-          <Link href="/try" className="try-it">
-            <span>Try it</span>
-            <span className="arrow" aria-hidden="true">
-              &rarr;
-            </span>
-          </Link>
-          <button className="signup" type="button">
-            Sign up
-          </button>
-        </div>
-      </nav>
-
-      <p className="card" id="card">
-        {CARD}
-      </p>
-
-      <div className="scroll-badge">AI Diagnostic Platform</div>
-    </>
+      {/* Research Disclaimer Footer */}
+      <footer className="bg-neutral-50/70">
+        <Reveal>
+          <div className="max-w-6xl mx-auto px-6 md:px-10 py-14">
+            <h3 className="text-xs font-semibold uppercase tracking-[0.16em] text-neutral-500 mb-3">
+              Research Disclaimer
+            </h3>
+            <p className="text-xs text-neutral-500 leading-relaxed max-w-3xl">
+              DR-Early-Exit is an experimental research prototype trained on the
+              APTOS 2019 dataset. It has not been established as a clinically
+              validated diagnostic system or medical device. Predictions are
+              intended for research and demonstration purposes only and must not
+              replace examination, diagnosis, or advice from a qualified
+              eye-care professional.
+            </p>
+          </div>
+        </Reveal>
+      </footer>
+    </div>
   );
 }
